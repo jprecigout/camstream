@@ -2,7 +2,7 @@
 # Réseau local uniquement : aucune authentification ni TLS en v1 (docs/adr/0007).
 services:
   camstream:
-    image: ghcr.io/jprecigout/camstream:latest
+    image: camstream:latest
     # build: .                       # alternative : construire localement
     restart: unless-stopped
     init: true                       # récolte des zombies ; SIGTERM transmis à camstream
