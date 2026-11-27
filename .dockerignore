@@ -9,3 +9,4 @@ scripts/
 docker-compose.yml
 Dockerfile
 .dockerignore
+camstream.tar
