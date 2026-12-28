@@ -25,13 +25,18 @@ pub(crate) fn yuyv_to_rgb(raw: &[u8], stride: usize, width: usize, height: usize
     let row_bytes = width.div_ceil(2) * 4;
     for (y, out) in rgb.chunks_exact_mut(width * 3).take(height).enumerate() {
         let row = &raw[y * stride..y * stride + row_bytes];
-        for (pixels, group) in out.chunks_mut(6).zip(row.chunks_exact(4)) {
+        for (pixels, group) in out.chunks_mut(6).zip(row.as_chunks::<4>().0.iter()) {
             let (u, v) = (i32::from(group[1]) - 128, i32::from(group[3]) - 128);
             // Contributions de chrominance communes aux deux pixels du groupe.
             let red = 409 * v + 128;
             let green = -100 * u - 208 * v + 128;
             let blue = 516 * u + 128;
-            for (pixel, luma) in pixels.chunks_exact_mut(3).zip([group[0], group[2]]) {
+            for (pixel, luma) in pixels
+                .as_chunks_mut::<3>()
+                .0
+                .iter_mut()
+                .zip([group[0], group[2]])
+            {
                 let luma = 298 * (i32::from(luma) - 16);
                 pixel[0] = clamp_u8((luma + red) >> 8);
                 pixel[1] = clamp_u8((luma + green) >> 8);
@@ -52,7 +57,10 @@ pub(crate) fn rgb_to_yuyv(rgb: &[u8], width: usize, height: usize, raw: &mut [u8
         .zip(raw.chunks_exact_mut(row_bytes))
         .take(height)
     {
-        for (pair, group) in row_rgb.chunks(6).zip(row_raw.chunks_exact_mut(4)) {
+        for (pair, group) in row_rgb
+            .chunks(6)
+            .zip(row_raw.as_chunks_mut::<4>().0.iter_mut())
+        {
             let first = &pair[..3];
             let second = pair.get(3..6).unwrap_or(first);
             let [y0, u0, v0] = to_yuv(first);
@@ -102,7 +110,7 @@ mod tests {
         );
         // Rouge BT.601 plage limitée : Y = 81, U = 90, V = 240.
         let red = convert(&[81, 90, 81, 240], 4, 2, 1);
-        for pixel in red.chunks_exact(3) {
+        for pixel in red.as_chunks::<3>().0.iter() {
             assert!(
                 pixel[0] >= 250 && pixel[1] <= 5 && pixel[2] <= 5,
                 "{pixel:?}"

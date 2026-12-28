@@ -71,3 +71,14 @@ Points techniques à prendre en compte :
 > après le routage, donc aussi aux `404`/`405`) reste confinée à l'adaptateur HTTP, sans
 > impact sur le cœur ; elle n'ajoute que des en-têtes et ne met pas en mémoire le corps infini
 > du flux MJPEG. Un futur reverse proxy pourra reprendre ces en-têtes sans changement de code.
+
+> **Amendement (éclairage, 2026-12-28)** : quand l'éclairage est activé
+> ([ADR 0009](0009-eclairage-led-par-spi.md)), `PUT /light` déroge à la règle « uniquement des
+> routes `GET` ». Toute personne du réseau local peut commander la lumière, ce qui est accepté en
+> v1. Un autre site web est bloqué dans le cas courant : `PUT` impose au navigateur une pré-vérification, à
+> laquelle Camstream ne répond par aucun en-tête CORS. Le corps est limité à 256 octets. La
+> politique CSP gagne `connect-src 'self'`, nécessaire au script de la page.
+>
+> **Limite connue** : l'en-tête `Host` n'est pas contrôlé. Une attaque par *DNS rebinding* (un
+> domaine malveillant redirigé vers l'adresse du Pi) passerait pour la même origine, pour la
+> lumière comme pour la vidéo. Une liste d'hôtes autorisés pourra fermer ce cas.

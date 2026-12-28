@@ -28,5 +28,6 @@ pub mod banner;
 pub mod capture;
 pub mod config;
 pub mod domain;
+pub mod light;
 pub mod server;
 pub mod stream;

@@ -514,6 +514,37 @@ classDiagram
 
 ---
 
+## Patterns de l'éclairage (ADR 0009)
+
+- **Problème résolu** : commander des LED sans que le service ni le serveur HTTP connaissent SPI,
+  et tester sans matériel.
+- **Strategy** : trait `Light` (`src/domain/light.rs`) ; `Ws2812Light`, `SimulatedLight`.
+- **Factory** : `LightFactory` et `ConfiguredLightFactory` (`src/light/adapters/mod.rs`), pour
+  rouvrir le port après une erreur.
+- **Adapter** : `Ws2812Light` (`src/light/adapters/ws2812.rs`) enveloppe la crate `spidev`.
+- **Observer** : état publié par `watch` (`src/light/service.rs`).
+- **DTO** : `LightCommand`, `LightReport` (`src/server/light.rs`).
+- **Newtype** : `LedCount`, `Brightness`, `LightColor`.
+
+```mermaid
+classDiagram
+    class Light {
+        <<interface>>
+        +set(on) Result
+    }
+    class LightFactory {
+        <<interface>>
+        +create() Result~Light~
+    }
+    Light <|.. Ws2812Light
+    Light <|.. SimulatedLight
+    LightFactory <|.. ConfiguredLightFactory
+    ConfiguredLightFactory ..> Light : crée
+    LightService --> LightFactory
+    LightService ..> Light : commande
+    LightHandle ..> LightService : mpsc et watch
+```
+
 ## Patterns envisagés et écartés
 
 | Pattern | Raison de l'écarter |

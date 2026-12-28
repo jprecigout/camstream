@@ -1,5 +1,5 @@
-//! Racine de composition : câble le hub, le superviseur de capture et le serveur
-//! HTTP, puis pilote le cycle de vie (démarrage, arrêt gracieux borné, code de sortie).
+//! Racine de composition : câble le hub, le superviseur de capture, l'éclairage et le
+//! serveur HTTP, puis pilote le cycle de vie (démarrage, arrêt gracieux borné, code de sortie).
 //!
 //! Seul module de la bibliothèque qui connaît tous les autres et utilise `anyhow`
 //! (ADR 0001). Les signaux du système sont traduits par `main.rs` en un futur
@@ -17,7 +17,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::capture::SourceFactory;
 use crate::config::AppConfig;
-use crate::domain::FrameSourceFactory;
+use crate::domain::{FrameSourceFactory, LightFactory};
+use crate::light::adapters::ConfiguredLightFactory;
+use crate::light::{LightService, LightThread};
 use crate::server::{BoundServer, MaxClients, ServerBuilder, ServerError};
 use crate::stream::{
     BackoffPolicy, CaptureHandle, CaptureSupervisor, CaptureThreadError, FrameHub, HubCapacity,
@@ -49,6 +51,7 @@ impl Outcome {
 pub struct App {
     config: AppConfig,
     factory: Box<dyn FrameSourceFactory>,
+    light_factory: Option<Box<dyn LightFactory>>,
 }
 
 impl App {
@@ -60,7 +63,23 @@ impl App {
 
     /// Application avec une fabrique de sources fournie (tests, intégrations).
     pub fn with_factory(config: AppConfig, factory: Box<dyn FrameSourceFactory>) -> Self {
-        Self { config, factory }
+        let light_factory = config
+            .light
+            .clone()
+            .map(|settings| Box::new(ConfiguredLightFactory::new(settings)) as _);
+        Self {
+            config,
+            factory,
+            light_factory,
+        }
+    }
+
+    /// Active l'éclairage avec une fabrique fournie (tests), quelle que soit la
+    /// configuration.
+    #[must_use]
+    pub fn with_light_factory(mut self, factory: Box<dyn LightFactory>) -> Self {
+        self.light_factory = Some(factory);
+        self
     }
 
     /// Construit les composants et réserve l'adresse d'écoute.
@@ -91,9 +110,11 @@ impl App {
             root.child_token(),
         );
         let status = supervisor.status();
+        let light = self.light_factory.map(LightService::new);
         let server = ServerBuilder::new(config.bind)
             .hub(hub)
             .status(status.clone())
+            .light(light.as_ref().map(LightService::handle))
             .max_clients(MaxClients::from(config.max_clients))
             .shutdown(root.child_token())
             .build()?
@@ -103,6 +124,7 @@ impl App {
         Ok(BoundApp {
             server,
             supervisor,
+            light,
             status,
             root,
             shutdown_timeout: config.shutdown_timeout,
@@ -114,6 +136,7 @@ impl App {
 pub struct BoundApp {
     server: BoundServer,
     supervisor: CaptureSupervisor,
+    light: Option<LightService>,
     status: StatusReceiver,
     root: CancellationToken,
     shutdown_timeout: Duration,
@@ -130,7 +153,7 @@ impl BoundApp {
         self.status.clone()
     }
 
-    /// Démarre la capture et le serveur, attend l'arrêt, puis arrête tout dans la
+    /// Démarre la capture, l'éclairage et le serveur, attend l'arrêt, puis arrête tout dans la
     /// limite de `shutdown_timeout`.
     ///
     /// Le `select!` de cette méthode est le **seul** endroit qui décide de l'arrêt
@@ -141,6 +164,7 @@ impl BoundApp {
         let Self {
             server,
             supervisor,
+            light,
             status,
             root,
             shutdown_timeout,
@@ -148,6 +172,7 @@ impl BoundApp {
         let capture = supervisor
             .spawn()
             .context("cannot spawn the capture thread")?;
+        let light = light.and_then(start_light);
         let mut server_task = tokio::spawn(server.serve());
         let mut server_finished = false;
 
@@ -169,15 +194,36 @@ impl BoundApp {
 
         root.cancel();
         let deadline = Instant::now() + shutdown_timeout;
-        let (_, capture_end) = tokio::join!(
+        let (_, capture_end, ()) = tokio::join!(
             stop_server(&mut server_task, server_finished, deadline),
             stop_capture(capture, deadline),
+            stop_light(light, deadline),
         );
         if capture_end == CaptureEnd::Abnormal {
             outcome = Outcome::CaptureFailed;
         }
         tracing::info!(?outcome, "camstream stopped");
         Ok(outcome)
+    }
+}
+
+/// Démarre le thread d'éclairage. Un échec est journalisé sans empêcher la vidéo :
+/// `/light` répond alors `503`.
+fn start_light(service: LightService) -> Option<LightThread> {
+    service
+        .spawn()
+        .inspect_err(|error| tracing::error!(%error, "cannot spawn the light thread"))
+        .ok()
+}
+
+/// Éteint la lumière et attend la fin de son thread, dans la limite de l'échéance.
+/// Sans effet sur l'issue : une panne d'éclairage n'est pas un échec de Camstream.
+async fn stop_light(light: Option<LightThread>, deadline: Instant) {
+    let Some(light) = light else { return };
+    match tokio::time::timeout_at(deadline, light.stop()).await {
+        Ok(true) => tracing::debug!("light thread joined"),
+        Ok(false) => tracing::error!("light thread ended abnormally"),
+        Err(_) => tracing::warn!("light thread did not stop within the shutdown timeout"),
     }
 }
 

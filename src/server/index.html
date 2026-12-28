@@ -17,6 +17,11 @@
   <!-- Le flux MJPEG est affiché nativement par la balise img, sans JavaScript. -->
   <img id="stream" class="waiting" src="/stream.mjpg" alt="Flux de la webcam">
   <p id="message">Démarrage de la caméra…</p>
+  <!-- Affiché par le script seulement si l'éclairage est activé (CAMSTREAM_LIGHT). -->
+  <section id="light" aria-label="Éclairage" hidden>
+    <button id="light-button" type="button" aria-pressed="false">Lumière</button>
+    <p id="light-message" role="status"></p>
+  </section>
 </main>
 </body>
 </html>

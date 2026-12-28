@@ -1,4 +1,4 @@
-//! Adaptateur HTTP (axum) : page d'accueil, flux MJPEG et santé.
+//! Adaptateur HTTP (axum) : page d'accueil, flux MJPEG, santé et lumière.
 //!
 //! Implémente le pattern **Adapter** (adaptateur primaire de l'architecture
 //! hexagonale) : traduit les requêtes HTTP en abonnements au `FrameHub` et l'état
@@ -6,6 +6,7 @@
 //! (`stream`, `domain`) mais jamais de `capture` (ADR 0001).
 
 pub mod health;
+mod light;
 pub mod mjpeg;
 pub mod net;
 mod routes;
@@ -24,6 +25,7 @@ pub use health::{CameraReport, HealthReport, HealthState, HealthcheckError, Sour
 pub use mjpeg::MaxClients;
 pub use net::TcpOptions;
 
+use crate::light::LightHandle;
 use crate::stream::{FrameHub, StatusReceiver};
 use mjpeg::ClientLimiter;
 use routes::ServerState;
@@ -58,6 +60,7 @@ pub struct ServerBuilder {
     bind: SocketAddr,
     hub: Option<FrameHub>,
     status: Option<StatusReceiver>,
+    light: Option<LightHandle>,
     max_clients: MaxClients,
     tcp_options: TcpOptions,
     shutdown: Option<CancellationToken>,
@@ -71,6 +74,7 @@ impl ServerBuilder {
             bind,
             hub: None,
             status: None,
+            light: None,
             max_clients: MaxClients::DEFAULT,
             tcp_options: TcpOptions::default(),
             shutdown: None,
@@ -88,6 +92,13 @@ impl ServerBuilder {
     #[must_use]
     pub fn status(mut self, status: StatusReceiver) -> Self {
         self.status = Some(status);
+        self
+    }
+
+    /// Lumière commandée par `/light` ; `None` (défaut) : éclairage désactivé, `404`.
+    #[must_use]
+    pub fn light(mut self, light: Option<LightHandle>) -> Self {
+        self.light = light;
         self
     }
 
@@ -119,13 +130,14 @@ impl ServerBuilder {
         let shutdown = self
             .shutdown
             .ok_or(ServerError::MissingParameter("shutdown"))?;
-        let router = routes::router(ServerState {
+        let state = ServerState {
             hub,
             status,
             limiter: ClientLimiter::new(self.max_clients),
             shutdown: shutdown.clone(),
             next_client_id: Arc::new(AtomicU64::new(1)),
-        });
+        };
+        let router = routes::router(state, self.light);
         Ok(Server {
             bind: self.bind,
             router,

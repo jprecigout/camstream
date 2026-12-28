@@ -217,8 +217,12 @@ services:
     init: true                       # récolte des zombies ; SIGTERM transmis à camstream
     devices:
       - "/dev/video0:/dev/video0"
+      # LED : à décommenter avec CAMSTREAM_LIGHT: "ws2812" (sinon Docker refuse de démarrer
+      # si le port SPI n'est pas activé sur le Pi ; docs/deploiement.md § 10)
+      # - "/dev/spidev0.0:/dev/spidev0.0"
     group_add:
       - "video"                      # ou le GID numérique : stat -c %g /dev/video0
+      # - "GID_SPI"                  # LED : remplacer par stat -c %g /dev/spidev0.0
     ports:
       - "192.168.1.20:8080:8080"     # adresse LAN du Pi uniquement (voir § 9)
     environment:
@@ -230,6 +234,10 @@ services:
       CAMSTREAM_FORMAT: auto          # MJPEG natif, sinon YUYV ou Bayer convertis en JPEG
       CAMSTREAM_JPEG_QUALITY: "80"    # formats bruts uniquement (docs/adr/0008)
       # CAMSTREAM_SOURCE: synthetic   # mire de test, pour valider le déploiement sans webcam
+      CAMSTREAM_LIGHT: "off"          # LED : "off" (désactivées), "ws2812" ou "simulated"
+      CAMSTREAM_LIGHT_LEDS: "8"       # nombre de LED (1 à 60)
+      CAMSTREAM_LIGHT_BRIGHTNESS: "50" # luminosité en % (1 à 100)
+      CAMSTREAM_LIGHT_COLOR: "#FFFFFF" # couleur #RRGGBB
       RUST_LOG: info
     read_only: true
     cap_drop: [ALL]
@@ -271,6 +279,11 @@ l'environnement. Les valeurs invalides provoquent un arrêt immédiat avec un me
 | `CAMSTREAM_HEALTHCHECK_TIMEOUT_MS` | `healthcheck --timeout-ms` | `2000` | Durée **totale** maximale de la sonde `healthcheck` (connexion, envoi, lecture) ; à garder sous le `--timeout` du `HEALTHCHECK` (3 s) |
 | `CAMSTREAM_JPEG_QUALITY` | `--jpeg-quality` | `80` | Qualité JPEG (1 à 100) de l'encodage logiciel des formats bruts ; ignorée en MJPEG natif. Sous 90, chrominance sous-échantillonnée (moins de CPU et de débit) |
 | `CAMSTREAM_WHITE_BALANCE` | `--white-balance` | `gray-world` | Balance des blancs des formats **Bayer** : `gray-world` (automatique « monde gris », lissée) ou `off` (couleurs brutes du capteur) ; sans effet en YUYV et MJPEG |
+| `CAMSTREAM_LIGHT` | `--light` | `off` | Éclairage : `off` (LED **désactivées** : pas de bouton, aucun accès au matériel), `ws2812` (LED sur port SPI, § 10) ou `simulated` (sans matériel). Dans un fichier YAML, écrire `"off"` **entre guillemets** |
+| `CAMSTREAM_LIGHT_DEVICE` | `--light-device` | `/dev/spidev0.0` | Port SPI relié aux LED |
+| `CAMSTREAM_LIGHT_LEDS` | `--light-leds` | `8` | Nombre de LED (1 à 60) |
+| `CAMSTREAM_LIGHT_BRIGHTNESS` | `--light-brightness` | `50` | Luminosité en pourcentage (1 à 100) |
+| `CAMSTREAM_LIGHT_COLOR` | `--light-color` | `#FFFFFF` | Couleur `#RRGGBB` (entre guillemets en YAML) |
 | `CAMSTREAM_NO_BANNER` | `--no-banner` | `false` | Désactive la bannière de démarrage (nom en couleurs, version, source, URL du flux), affichée sur la sortie standard avant les logs ; couleurs seulement sur un terminal, hors `TERM=dumb` et sans `NO_COLOR` |
 | `RUST_LOG` | — | `info` | Filtre `tracing` (ex. `camstream=debug`) |
 
@@ -395,3 +408,55 @@ Règles de déploiement :
 authentification, ou via un **VPN** vers le réseau local. Camstream ne serait alors joignable
 que par le proxy (réseau Docker interne, sans `ports:` publiés). Aucun changement de code n'est
 nécessaire ; la décision fera l'objet d'un nouvel ADR.
+
+## 10. Éclairage par LED WS2812B (facultatif)
+
+Désactivé par défaut. Décision et limites : [ADR 0009](adr/0009-eclairage-led-par-spi.md).
+
+### Câblage (hors tension)
+
+```mermaid
+flowchart LR
+    Pi19["Pi broche 19<br/>GPIO 10 (MOSI)"] --> Conv["74AHCT125<br/>3,3 V vers 5 V"]
+    Conv --> R["Résistance 330 Ω"] --> DIN["Ruban DIN"]
+    Pi5["Pi broche 2<br/>5 V"] --> V["Ruban 5V"]
+    Pi5 --> ConvV["74AHCT125 VCC"]
+    Pi6["Pi broche 6<br/>masse"] --> G["Ruban GND"]
+    Pi6 --> ConvG["74AHCT125 GND et /OE"]
+```
+
+- Se fier aux marquages du ruban (5V, GND, DIN), pas aux couleurs des fils ; entrer côté **DIN**.
+- Une LED consomme jusqu'à 60 mA environ. Jusqu'à **8 LED**, le 5 V du Pi suffit avec un bloc
+  secteur de 2,5 A. **Au-delà, alimentation 5 V séparée** (4 A pour 60 LED), masses reliées, et ne
+  pas relier son 5 V à celui du Pi.
+- Couper le ruban entre deux LED, au milieu des pastilles, et garder le côté DIN.
+
+### Raspberry Pi 3
+
+Dans `/boot/firmware/config.txt` (`/boot/config.txt` avant Bookworm), puis redémarrer :
+
+```ini
+dtparam=spi=on
+core_freq=250
+```
+
+`core_freq=250` est nécessaire : sinon la fréquence SPI du Pi 3 est fausse et les LED affichent
+n'importe quoi. Vérifier ensuite `ls -l /dev/spidev0.0`.
+
+### Conteneur
+
+1. Relever le groupe du port : `stat -c %g /dev/spidev0.0`.
+2. Dans `docker-compose.yml`, décommenter la ligne `/dev/spidev0.0` et celle du groupe, en y
+   mettant ce numéro.
+3. Passer `CAMSTREAM_LIGHT` à `"ws2812"`, puis `docker compose up -d`.
+
+Pour désactiver : `CAMSTREAM_LIGHT: "off"`, puis `docker compose up -d`.
+
+### Dépannage
+
+| Symptôme | Cause probable |
+|---|---|
+| Pas de bouton | `CAMSTREAM_LIGHT` vaut `off` |
+| « La lumière ne répond pas » | Voir `docker logs` : port absent (SPI non activé, ligne non décommentée) ou `permission denied` (mauvais groupe) |
+| Bouton allumé, LED éteintes | Câblage, côté DIN, alimentation : Camstream ne peut pas le détecter |
+| Couleurs fausses ou clignotements | `core_freq=250` manquant, convertisseur absent, fil trop long |

@@ -510,7 +510,12 @@ mod tests {
             RawLayout::new(RawFormat::Bayer8(BayerPattern::Rggb), res(32, 32), None).unwrap();
         let mut encoder = RawJpegEncoder::new(layout, settings(WhiteBalance::GrayWorld));
         encoder.encode(&raw).unwrap();
-        assert!(encoder.rgb().chunks_exact(3).all(|px| px == [60, 60, 60]));
+        assert!(encoder
+            .rgb()
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .all(|px| *px == [60, 60, 60]));
     }
 
     #[test]

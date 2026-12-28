@@ -21,7 +21,7 @@ use camstream::domain::{
     SourceDescription, SourceKind,
 };
 use camstream::stream::{SourceStatus, StatusReceiver};
-use http_body_util::{BodyExt, Empty};
+use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::Response;
 use hyper_util::rt::TokioIo;
@@ -311,6 +311,7 @@ pub fn test_config() -> AppConfig {
         idle_timeout: Duration::from_millis(200),
         shutdown_timeout: Duration::from_secs(3),
         max_corrupted_frames: 30.try_into().unwrap(),
+        light: None,
         banner: false,
     }
 }
@@ -334,6 +335,11 @@ impl TestApp {
             Some(factory) => App::with_factory(config, factory),
             None => App::new(config),
         };
+        Self::start_app(app).await
+    }
+
+    /// Démarre une application déjà construite.
+    pub async fn start_app(app: App) -> Self {
         let bound = app.bind().await.expect("app binds");
         let addr = bound.local_addr();
         let status = bound.status();
@@ -369,6 +375,18 @@ pub async fn get(addr: SocketAddr, path: &str) -> Response<Incoming> {
 
 /// Envoie une requête sans corps sur une connexion HTTP/1.1 dédiée.
 pub async fn request(addr: SocketAddr, method: hyper::Method, path: &str) -> Response<Incoming> {
+    send(addr, method, path, &[], "").await
+}
+
+/// Envoie une requête avec en-têtes et corps sur une connexion HTTP/1.1 dédiée.
+pub async fn send(
+    addr: SocketAddr,
+    method: hyper::Method,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> Response<Incoming> {
+    let body = Bytes::copy_from_slice(body.as_bytes());
     within("HTTP response", async {
         let stream = TcpStream::connect(addr).await.expect("connect");
         let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
@@ -377,12 +395,14 @@ pub async fn request(addr: SocketAddr, method: hyper::Method, path: &str) -> Res
         tokio::spawn(async move {
             let _ = connection.await;
         });
-        let request = hyper::Request::builder()
+        let mut request = hyper::Request::builder()
             .method(method)
             .uri(path)
-            .header(hyper::header::HOST, addr.to_string())
-            .body(Empty::<Bytes>::new())
-            .expect("request");
+            .header(hyper::header::HOST, addr.to_string());
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let request = request.body(Full::new(body)).expect("request");
         sender.send_request(request).await.expect("response")
     })
     .await

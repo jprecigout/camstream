@@ -73,6 +73,7 @@ fn serve(config: AppConfig) -> anyhow::Result<camstream::app::Outcome> {
         fps = %config.capture.fps,
         format = %config.capture.format,
         jpeg_quality = %config.capture.encoding.quality,
+        light = config.light.as_ref().map_or_else(|| "off".to_owned(), |light| light.kind.to_string()),
         bind = %config.bind,
         "starting camstream"
     );

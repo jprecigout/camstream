@@ -10,7 +10,9 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-use crate::domain::{FormatPreference, Resolution, SourceKind, WhiteBalance};
+use crate::domain::{
+    FormatPreference, LedCount, LightColor, LightKind, Resolution, SourceKind, WhiteBalance,
+};
 
 /// Ligne de commande de Camstream (les textes d'aide, techniques, sont en anglais).
 #[derive(Debug, Parser)]
@@ -170,6 +172,36 @@ pub struct ServeArgs {
           value_parser = clap::value_parser!(u64).range(1..),
           help = "Maximum duration (ms) of the graceful shutdown")]
     pub shutdown_timeout_ms: u64,
+    /// Éclairage par LED : désactivé (défaut), ruban WS2812B ou simulation.
+    #[arg(long, env = "CAMSTREAM_LIGHT", value_enum, default_value_t = LightArg::Off,
+          help = "LED light controlled from the web page (off: disabled)")]
+    pub light: LightArg,
+    /// Port SPI relié aux LED.
+    #[arg(
+        long,
+        env = "CAMSTREAM_LIGHT_DEVICE",
+        default_value = "/dev/spidev0.0",
+        help = "SPI device driving the LEDs"
+    )]
+    pub light_device: PathBuf,
+    /// Nombre de LED.
+    #[arg(long, env = "CAMSTREAM_LIGHT_LEDS", default_value_t = 8,
+          value_parser = clap::value_parser!(u8).range(1..=i64::from(LedCount::MAX)),
+          help = "Number of LEDs (1-60)")]
+    pub light_leds: u8,
+    /// Luminosité en pourcentage.
+    #[arg(long, env = "CAMSTREAM_LIGHT_BRIGHTNESS", default_value_t = 50,
+          value_parser = clap::value_parser!(u8).range(1..=100),
+          help = "Light brightness in percent (1-100)")]
+    pub light_brightness: u8,
+    /// Couleur de la lumière.
+    #[arg(
+        long,
+        env = "CAMSTREAM_LIGHT_COLOR",
+        default_value = "#FFFFFF",
+        help = "Light color (#RRGGBB)"
+    )]
+    pub light_color: LightColor,
     /// Désactive la bannière de démarrage (`CAMSTREAM_NO_BANNER=true`).
     #[arg(
         long,
@@ -246,6 +278,32 @@ impl From<WhiteBalanceArg> for WhiteBalance {
         match value {
             WhiteBalanceArg::GrayWorld => Self::GrayWorld,
             WhiteBalanceArg::Off => Self::Off,
+        }
+    }
+}
+
+/// Valeur CLI de l'éclairage ; `off` n'a pas d'équivalent dans [`LightKind`] car
+/// l'éclairage désactivé n'a pas de paramètres.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum LightArg {
+    /// Éclairage désactivé : ni bouton, ni accès au matériel.
+    #[value(help = "Disabled: no button, no hardware access")]
+    Off,
+    /// LED WS2812B sur un port SPI.
+    #[value(help = "WS2812B LEDs on an SPI port")]
+    Ws2812,
+    /// Lumière simulée.
+    #[value(help = "Simulated light, no hardware needed")]
+    Simulated,
+}
+
+impl LightArg {
+    /// Type de lumière activé, `None` si l'éclairage est désactivé.
+    pub fn kind(self) -> Option<LightKind> {
+        match self {
+            Self::Off => None,
+            Self::Ws2812 => Some(LightKind::Ws2812),
+            Self::Simulated => Some(LightKind::Simulated),
         }
     }
 }

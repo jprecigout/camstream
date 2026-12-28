@@ -61,6 +61,7 @@ src/
 │   │                    # JpegQuality, ParseResolutionError
 │   ├── device.rs        # DevicePath, CaptureSettings, SourceKind, FormatPreference,
 │   │                    # EncodingSettings, WhiteBalance
+│   ├── light.rs         # ports Light, LightFactory ; LightSettings, LedCount, Brightness (ADR 0009)
 │   └── source.rs        # ports FrameSource, FrameSourceFactory ; CaptureError, Recovery,
 │                        # SourceDescription, FrameEncoding
 ├── stream/              # CŒUR — distribution des trames et supervision
@@ -92,17 +93,25 @@ src/
 │       ├── errno.rs     # map_open_error, map_io_error (traduction des errno)
 │       ├── guard.rs     # guarded() : appels v4l sous catch_unwind -> DriverFault
 │       └── release.rs   # Released<T> : Drop de v4l sous catch_unwind (RAII)
+├── light/               # ÉCLAIRAGE (ADR 0009)
+│   ├── mod.rs
+│   ├── service.rs       # cœur : LightService, LightHandle, LightState, LightThread
+│   └── adapters/        # adaptateurs de lumière
+│       ├── mod.rs       # ConfiguredLightFactory (Factory)
+│       ├── ws2812.rs    # Ws2812Light : LED sur port SPI (feature Cargo « ws2812 », par défaut)
+│       └── simulated.rs # SimulatedLight : sans matériel
 ├── server/              # ADAPTATEUR HTTP (axum)
 │   ├── mod.rs           # ServerBuilder, Server, BoundServer, ServerError
 │   ├── routes.rs        # routeur : /, /camstream.js, /camstream.css, /favicon.svg,
-│   │                    # /logo.svg, /stream.mjpg, /health
+│   │                    # /logo.svg, /stream.mjpg, /health ; /light si l'éclairage est activé
 │   │                    # ServerState (privé) ; couche d'en-têtes de sécurité
 │   ├── security.rs      # add_security_headers (nosniff, CSP, X-Frame-Options, Referrer-Policy)
 │   ├── mjpeg.rs         # corps multipart en streaming, MaxClients, ClientLimiter (Semaphore, RAII)
 │   ├── health.rs        # HealthReport (DTO serde) + client healthcheck (sous-commande)
+│   ├── light.rs         # GET et PUT /light (DTO serde)
 │   ├── net.rs           # TcpOptions, apply_tcp_options (keepalive, TCP_USER_TIMEOUT, NODELAY)
 │   ├── index.html       # page minimale (include_str!), sans code en ligne (CSP)
-│   ├── camstream.js     # script de la page (masque l'attente, relance le flux)
+│   ├── camstream.js     # script de la page (masque l'attente, relance le flux, commande la lumière)
 │   └── camstream.css    # style de la page (charte du logo)
 └── config/              # lecture et validation de la configuration
     ├── mod.rs           # Command (Serve / Healthcheck), AppConfig, HealthcheckConfig, ConfigError
@@ -115,6 +124,7 @@ tests/
 ├── http.rs              # bout en bout : page, multipart, 503, /health, healthcheck, arrêt
 ├── lifecycle.rs         # codes de sortie : arrêt, erreur fatale, panique, lecture bloquée
 ├── security.rs          # en-têtes de sécurité sur toutes les réponses, page compatible CSP
+├── light.rs             # /light : état partagé, port absent, commandes refusées, extinction
 ├── healthcheck.rs       # binaire `camstream healthcheck` : sain 0, failed 1, absent 1
 ├── raw_formats.rs       # bout en bout GRBG 324x240 et YUYV : négociation, JPEG décodable, /health
 └── slow_client.rs       # client qui ne lit plus : trames sautées, capture non bloquée
@@ -144,8 +154,12 @@ flowchart TB
     main --> server
     main --> capture
     main --> stream
+    main --> light
+    light["light<br/>(LightService ; adaptateurs SPI et simulé)"]
+    light --> domain
     config --> domain
     server --> stream
+    server --> light
     server --> domain
     capture --> domain
     stream --> domain
@@ -162,6 +176,7 @@ flowchart TB
 |---|---|---|
 | `FrameSource` | Fournir la prochaine trame JPEG (appel bloquant) | `V4l2Source`, `SyntheticSource`, sources de test (`ScriptedSource` dans `tests/`) |
 | `FrameSourceFactory` | (Re)créer une source ; utilisé à chaque reconnexion | `SourceFactory` (choix V4L2 / synthétique), fabriques de test |
+| `Light` / `LightFactory` | Allumer, éteindre ; rouvrir après une erreur | `Ws2812Light` (SPI), `SimulatedLight`, `FakeLight` (tests) ; `ConfiguredLightFactory` |
 | *(interne à `capture`)* `CapabilityQuery` | Énumérer formats, tailles, cadences pour la négociation | `DeviceCapabilities` (ioctl V4L2), `CapabilityTable` (tests, mire brute) |
 | *(interne à `capture`)* `FrameEncoder` | Transformer un tampon de capture en JPEG | `JpegPassthrough` (MJPEG), `RawJpegEncoder` (YUYV, Bayer) |
 | *(côté entrant)* `FrameHub` / `FrameSubscriber` | API du cœur consommée par les transports | `server::mjpeg` aujourd'hui ; WebSocket/WebRTC demain |
@@ -1217,7 +1232,8 @@ Routes :
 | `GET /logo.svg` | Logo en tête de page (`image/svg+xml`, `no-cache`), embarqué depuis `assets/logo/camstream-logo-dark.svg` (sans `<style>` interne, bloqué par la CSP) |
 | `GET /stream.mjpg` | `200`, `multipart/x-mixed-replace; boundary=frame`, `Cache-Control: no-cache, no-store, must-revalidate`, corps infini ; `503` (avec `Retry-After: 5`) si `MaxClients` atteint |
 | `GET /health` | JSON `HealthReport`, ex. `{"status":"ok","camera":{"state":"idle"},"clients":0}` ; `200` dans tous les états sauf `failed` → `503` |
-| autre | `404` ; méthode autre que `GET`/`HEAD` sur une route connue : `405` |
+| `GET /light`, `PUT /light` | Seulement si l'éclairage est activé (sinon `404`). JSON `{"on":false}` ; `503` avec `error` si la dernière commande a échoué. `PUT` : corps JSON `{"on":true}`, 256 octets au plus |
+| autre | `404` ; méthode non prévue sur une route connue : `405` (seule `/light` accepte autre chose que `GET`/`HEAD`) |
 
 En-têtes de sécurité ajoutés à **toutes** les réponses, `404`/`405`/`503` compris
 (`server::security::add_security_headers`, couche `map_response` posée après le routage ;
@@ -1226,7 +1242,7 @@ un en-tête déjà défini par un handler n'est pas écrasé) :
 | En-tête | Valeur | Rôle |
 |---|---|---|
 | `X-Content-Type-Options` | `nosniff` | Jamais d'interprétation selon un type deviné (d'où les types MIME exacts du script et du style) |
-| `Content-Security-Policy` | `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` | Seuls le script, le style et le flux de même origine sont permis ; aucun code en ligne, aucun cadre |
+| `Content-Security-Policy` | `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` | Seuls le script, le style, le flux et les requêtes `/light` de même origine sont permis ; aucun code en ligne, aucun cadre |
 | `X-Frame-Options` | `DENY` | `frame-ancestors` pour les navigateurs anciens |
 | `Referrer-Policy` | `no-referrer` | L'adresse du Pi ne fuit pas vers un site tiers |
 
@@ -1397,7 +1413,7 @@ impl BoundApp {
     pub fn status(&self) -> StatusReceiver;
     /// Lance la capture et le serveur ; `select!` sur `shutdown` (signal), `Failed` ou
     /// canal d'état fermé (fin anormale de la capture), fin du serveur ; puis annule le
-    /// jeton racine et attend serveur et capture en parallèle, jusqu'à `shutdown_timeout`.
+    /// jeton racine et attend serveur, capture et éclairage en parallèle, jusqu'à `shutdown_timeout`.
     pub async fn run(self, shutdown: impl Future<Output = ()>) -> anyhow::Result<Outcome>;
 }
 ```
@@ -1758,8 +1774,10 @@ sequenceDiagram
         T-->>Sup: is_cancelled() vrai après la lecture en cours
         Sup->>Sup: drop de la source donc STREAMOFF et libération du périphérique
         Sup-->>Main: thread terminé
+    and éclairage, si activé
+        Main->>Main: Command::Stop, LED éteintes, thread terminé
     end
-    Main->>Main: attente du serveur et join de la capture en parallèle, bornés par shutdown_timeout
+    Main->>Main: attente du serveur, de la capture et de l'éclairage en parallèle, bornés par shutdown_timeout
     Main-->>D: exit 0
 ```
 
@@ -2064,6 +2082,32 @@ résolutions ≤ 640x480 et des cadences de 10 à 15 i/s.
   d'ouverture (`elapsed_ms`) et le délai jusqu'à la première trame (`first_frame_ms`).
 - Couleurs ANSI seulement si la sortie est un terminal (`docker logs` reste lisible).
 - Aucune trace par trame au-dessus du niveau `trace`.
+
+### Éclairage (ADR 0009)
+
+`LightService` reçoit les commandes par un canal `mpsc` borné et les exécute une par une sur le
+thread `camstream-light` ; l'état ressort par un canal `watch`. Sans éclairage activé, ni thread
+ni route n'existent.
+
+```mermaid
+sequenceDiagram
+    participant N as Navigateur
+    participant H as server::light
+    participant S as Thread camstream-light
+    participant L as Light (SPI)
+    S->>L: set(false) au démarrage
+    N->>H: PUT /light {"on":true}
+    H->>S: Command::Set
+    S->>L: set(true)
+    alt succès
+        S-->>H: LightState on
+        H-->>N: 200 {"on":true}
+    else port SPI en erreur
+        S-->>H: LightState avec fault
+        H-->>N: 503, dernier état et erreur
+    end
+    Note over S,L: SIGTERM : Command::Stop, puis set(false)
+```
 
 ## 10. Évolutions prévues (non implémentées)
 

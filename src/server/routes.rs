@@ -1,5 +1,6 @@
 //! Routeur axum : `/` (et ses fichiers `/camstream.js`, `/camstream.css`,
-//! `/favicon.svg`, `/logo.svg`), `/stream.mjpg`, `/health` ;
+//! `/favicon.svg`, `/logo.svg`), `/stream.mjpg`, `/health`, et `/light` si l'éclairage
+//! est activé ;
 //! toute autre route : `404`. Les en-têtes de sécurité
 //! sont ajoutés à toutes les réponses, `404` comprises.
 
@@ -11,8 +12,10 @@ use axum::Router;
 use tokio_util::sync::CancellationToken;
 
 use super::health;
+use super::light;
 use super::mjpeg::{self, ClientIds, ClientLimiter};
 use super::security::add_security_headers;
+use crate::light::LightHandle;
 use crate::stream::{FrameHub, StatusReceiver};
 
 /// Page d'accueil minimale, embarquée dans le binaire.
@@ -44,9 +47,10 @@ pub(crate) struct ServerState {
     pub(crate) next_client_id: ClientIds,
 }
 
-/// Construit le routeur (uniquement des routes `GET`, ADR 0007).
-pub(crate) fn router(state: ServerState) -> Router {
-    Router::new()
+/// Construit le routeur : uniquement des routes `GET`, sauf `PUT /light` quand
+/// l'éclairage est activé (ADR 0007 et 0009).
+pub(crate) fn router(state: ServerState, light: Option<LightHandle>) -> Router {
+    let router = Router::new()
         .route("/", get(index))
         .route("/camstream.js", get(script))
         .route("/camstream.css", get(stylesheet))
@@ -54,9 +58,13 @@ pub(crate) fn router(state: ServerState) -> Router {
         .route("/logo.svg", get(logo))
         .route("/stream.mjpg", get(mjpeg::stream))
         .route("/health", get(health::health))
-        .with_state(state)
-        // Appliqué après le routage : couvre aussi le `404` et le `405` d'axum.
-        .layer(map_response(add_security_headers))
+        .with_state(state);
+    let router = match light {
+        Some(light) => router.merge(light::routes(light)),
+        None => router,
+    };
+    // Appliqué après le routage : couvre aussi le `404` et le `405` d'axum.
+    router.layer(map_response(add_security_headers))
 }
 
 /// Handler `GET /` : page HTML affichant le flux.
