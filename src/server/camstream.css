@@ -12,3 +12,14 @@ main { display: flex; flex: 1; min-height: 0; flex-direction: column; align-item
 #stream { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
 #stream.waiting { display: none; }
 #message { margin: 0; font-size: 1.1rem; }
+/* Éclairage : bouton sous la vidéo, dégradé du logo quand la lumière est allumée. */
+#light { display: flex; flex-direction: column; align-items: center; gap: .5rem; }
+#light[hidden] { display: none; }
+#light-button { min-height: 44px; padding: .5rem 1.5rem; border: 2px solid #7B2FF7;
+                border-radius: 999px; background: transparent; color: inherit;
+                font: inherit; font-weight: 600; cursor: pointer; }
+#light-button[aria-pressed="true"] { border-color: #FF8C42; background: #FF8C42; color: #0B0B1A; }
+#light-button:focus-visible { outline: 3px solid #E9E6F5; outline-offset: 3px; }
+#light-button:disabled { opacity: .6; cursor: progress; }
+#light-message { margin: 0; text-align: center; }
+#light-message:empty { display: none; }

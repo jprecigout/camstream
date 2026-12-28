@@ -24,6 +24,8 @@ Conçu pour un **Raspberry Pi** (Raspberry Pi OS 64 bits, `aarch64`) dans **Dock
 - **Reconnexion automatique** de la webcam débranchée puis rebranchée.
 - **Mire de test** intégrée pour essayer sans webcam (`--source synthetic`, ou
   `--source synthetic --format bayer` pour une mire Bayer `GRBG` 324x240 convertie en JPEG).
+- **Éclairage facultatif** : bouton « Lumière » pour des LED WS2812B, désactivé par défaut
+  ([déploiement § 10](docs/deploiement.md#10-éclairage-par-led-ws2812b-facultatif)).
 - Endpoint de santé `/health` et sous-commande `camstream healthcheck` pour Docker.
 
 > **Sécurité** : la v1 n'a **ni authentification ni TLS** (seuls des en-têtes HTTP de
@@ -91,6 +93,7 @@ Un [`docker-compose.yml`](docker-compose.yml) d'exemple est fourni.
 | `GET /` | Page HTML affichant le flux (« Démarrage de la caméra… » jusqu'à la première image) ; script, style, icône et logo servis par `GET /camstream.js`, `GET /camstream.css`, `GET /favicon.svg` et `GET /logo.svg` |
 | `GET /stream.mjpg` | Flux MJPEG `multipart/x-mixed-replace` ; `503` au-delà de la limite de clients |
 | `GET /health` | État JSON, ex. `{"status":"ok","camera":{"state":"idle"},"clients":0}` ; en `streaming`, format natif, résolution, cadence et encodage (`native` ou `software`) effectifs ; `503` si la capture a échoué |
+| `GET /light`, `PUT /light` | État de la lumière et commande (`{"on":true}`) ; `404` si l'éclairage est désactivé, `503` si le port SPI est en erreur |
 
 ## Logo
 
@@ -118,6 +121,7 @@ Toutes les options existent en ligne de commande et en variable d'environnement
 | `CAMSTREAM_IDLE_TIMEOUT_MS` | `10000` | Délai avant d'éteindre la webcam sans spectateur |
 | `CAMSTREAM_MAX_CLIENTS` | `10` | Spectateurs simultanés maximum |
 | `CAMSTREAM_READ_TIMEOUT_MS` / `CAMSTREAM_SHUTDOWN_TIMEOUT_MS` | `2000` / `5000` | Attente d'une trame / durée de l'arrêt gracieux (le premier doit rester inférieur au second) |
+| `CAMSTREAM_LIGHT` | `off` | LED : `off` (désactivées), `ws2812` ou `simulated` ; réglages `CAMSTREAM_LIGHT_LEDS`, `_BRIGHTNESS`, `_COLOR` |
 | `CAMSTREAM_NO_BANNER` | `false` | `true` désactive la bannière de démarrage (nom, version, source, URL du flux) |
 | `CAMSTREAM_MAX_CORRUPTED_FRAMES` | `30` | Trames corrompues consécutives tolérées avant de rouvrir la webcam |
 

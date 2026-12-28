@@ -14,7 +14,8 @@ use std::time::Duration;
 use clap::Parser;
 
 use crate::domain::{
-    CaptureSettings, DevicePath, EncodingSettings, FormatPreference, Fps, JpegQuality,
+    Brightness, CaptureSettings, DevicePath, EncodingSettings, FormatPreference, Fps, JpegQuality,
+    LedCount, LightSettings,
 };
 use cli::{Cli, CliCommand, ServeArgs};
 
@@ -112,6 +113,8 @@ pub struct AppConfig {
     pub shutdown_timeout: Duration,
     /// Trames invalides consécutives tolérées avant de rouvrir la webcam.
     pub max_corrupted_frames: NonZeroU32,
+    /// Éclairage par LED ; `None` s'il est désactivé (défaut).
+    pub light: Option<LightSettings>,
     /// Affiche la bannière de démarrage (désactivable par `--no-banner`).
     pub banner: bool,
 }
@@ -161,6 +164,19 @@ impl AppConfig {
                 "--reconnect-max-ms must be greater than or equal to --reconnect-initial-ms".into(),
             ));
         }
+        // Bornes déjà vérifiées par clap, comme pour la qualité et la cadence.
+        let leds = LedCount::new(args.light_leds)
+            .ok_or_else(|| ConfigError::Invalid("--light-leds must be between 1 and 60".into()))?;
+        let brightness = Brightness::new(args.light_brightness).ok_or_else(|| {
+            ConfigError::Invalid("--light-brightness must be between 1 and 100".into())
+        })?;
+        let light = args.light.kind().map(|kind| LightSettings {
+            kind,
+            device: DevicePath::new(args.light_device),
+            leds,
+            brightness,
+            color: args.light_color,
+        });
         Ok(Self {
             capture: CaptureSettings {
                 kind: args.source.into(),
@@ -182,6 +198,7 @@ impl AppConfig {
             idle_timeout: Duration::from_millis(args.idle_timeout_ms),
             shutdown_timeout: Duration::from_millis(args.shutdown_timeout_ms),
             max_corrupted_frames: args.max_corrupted_frames,
+            light,
             banner: !args.no_banner,
         })
     }
@@ -217,6 +234,48 @@ mod tests {
     fn banner_is_shown_unless_disabled() {
         assert!(serve(&[]).unwrap().banner);
         assert!(!serve(&["--no-banner"]).unwrap().banner);
+    }
+
+    #[test]
+    fn light_is_disabled_by_default_and_configurable() {
+        use crate::domain::LightKind;
+
+        assert_eq!(serve(&[]).unwrap().light, None);
+        assert_eq!(serve(&["--light", "off"]).unwrap().light, None);
+        let light = serve(&["--light", "ws2812"]).unwrap().light.unwrap();
+        assert_eq!(light.kind, LightKind::Ws2812);
+        assert_eq!(light.device.to_string(), "/dev/spidev0.0");
+        assert_eq!((light.leds.get(), light.brightness.get()), (8, 50));
+        assert_eq!(light.color, "#FFFFFF".parse().unwrap());
+        let light = serve(&[
+            "--light",
+            "simulated",
+            "--light-leds",
+            "60",
+            "--light-brightness",
+            "100",
+            "--light-color",
+            "#ff8800",
+        ])
+        .unwrap()
+        .light
+        .unwrap();
+        assert_eq!(light.kind, LightKind::Simulated);
+        assert_eq!((light.leds.get(), light.brightness.get()), (60, 100));
+        assert_eq!(light.color, "#FF8800".parse().unwrap());
+        for args in [
+            ["--light", "on"],
+            ["--light-leds", "0"],
+            ["--light-leds", "61"],
+            ["--light-brightness", "0"],
+            ["--light-brightness", "101"],
+            ["--light-color", "white"],
+        ] {
+            assert!(
+                matches!(serve(&args), Err(ConfigError::Parse(_))),
+                "{args:?}"
+            );
+        }
     }
 
     #[test]

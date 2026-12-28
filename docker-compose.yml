@@ -8,8 +8,12 @@ services:
     init: true                       # récolte des zombies ; SIGTERM transmis à camstream
     devices:
       - "/dev/video0:/dev/video0"
+      # LED : à décommenter avec CAMSTREAM_LIGHT: "ws2812" (sinon Docker refuse de démarrer
+      # si le port SPI n'est pas activé sur le Pi ; docs/deploiement.md § 10)
+      # - "/dev/spidev0.0:/dev/spidev0.0"
     group_add:
       - "video"                      # ou le GID numérique : stat -c %g /dev/video0
+      # - "GID_SPI"                  # LED : remplacer par stat -c %g /dev/spidev0.0
     ports:
       #- "192.168.1.20:8080:8080"     # adresse LAN du Pi uniquement (docs/deploiement.md § 9)
       - "8080:8080"
@@ -22,6 +26,10 @@ services:
       CAMSTREAM_FORMAT: auto          # MJPEG natif, sinon YUYV ou Bayer convertis en JPEG
       CAMSTREAM_JPEG_QUALITY: "80"    # formats bruts uniquement (docs/adr/0008)
       # CAMSTREAM_SOURCE: synthetic   # mire de test, pour valider le déploiement sans webcam
+      CAMSTREAM_LIGHT: "off"          # LED : "off" (désactivées), "ws2812" ou "simulated"
+      CAMSTREAM_LIGHT_LEDS: "8"       # nombre de LED (1 à 60)
+      CAMSTREAM_LIGHT_BRIGHTNESS: "50" # luminosité en % (1 à 100)
+      CAMSTREAM_LIGHT_COLOR: "#FFFFFF" # couleur #RRGGBB
       RUST_LOG: info
     read_only: true
     cap_drop: [ALL]

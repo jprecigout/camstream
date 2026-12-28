@@ -21,12 +21,12 @@ commandes, état publié par `watch`), adaptateurs SPI et simulé, routes `/ligh
 
 ## Tâches
 
-- [ ] **1. Domaine et configuration** — `src/domain/light.rs`, `src/config/{cli,mod}.rs`.
+- [x] **1. Domaine et configuration** — `src/domain/light.rs`, `src/config/{cli,mod}.rs`.
   `LightSettings { kind, device, leds, brightness, color }`, `AppConfig::light: Option<LightSettings>`.
-- [ ] **2. Adaptateurs** — `src/light/adapters/{mod,ws2812,simulated}.rs`.
+- [x] **2. Adaptateurs** — `src/light/adapters/{mod,ws2812,simulated}.rs`.
   `encode_frame(&LightSettings, on: bool) -> Vec<u8>`, `ConfiguredLightFactory`.
-- [ ] **3. Service** — `src/light/service.rs`.
+- [x] **3. Service** — `src/light/service.rs`.
   `LightService::new(factory)`, `handle()`, `spawn()` ; `LightHandle::{state, set}` ; `LightThread::stop`.
-- [ ] **4. HTTP et cycle de vie** — `src/server/light.rs`, `src/app.rs`, `tests/light.rs`.
-- [ ] **5. Page** — bouton, message d'erreur, relecture toutes les 3 s ; vérification dans un navigateur.
-- [ ] **6. Déploiement et documentation** — compose, README, ADR 0007 amendé et 0009, architecture, patterns.
+- [x] **4. HTTP et cycle de vie** — `src/server/light.rs`, `src/app.rs`, `tests/light.rs`.
+- [x] **5. Page** — bouton, message d'erreur, relecture toutes les 3 s ; vérification dans un navigateur.
+- [x] **6. Déploiement et documentation** — compose, README, ADR 0007 amendé et 0009, architecture, patterns.

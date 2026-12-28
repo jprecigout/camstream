@@ -12,10 +12,13 @@ repository = "https://github.com/jprecigout/camstream"
 readme = "README.md"
 
 [features]
-default = ["v4l2"]
+default = ["v4l2", "ws2812"]
 # Adaptateur webcam V4L2 (crate `v4l`, bindings générés par bindgen au build).
 # Sans cette feature, seule la source synthétique est disponible.
 v4l2 = ["dep:v4l", "dep:libc"]
+# Adaptateur LED WS2812B par port SPI (crate `spidev`, ADR 0009). Sans cette feature,
+# seule la lumière simulée est disponible.
+ws2812 = ["dep:spidev"]
 
 [dependencies]
 anyhow = "1"
@@ -30,6 +33,7 @@ libc = { version = "0.2", optional = true }
 serde = { version = "1", features = ["derive"] }
 # Feature `all` requise pour `TCP_USER_TIMEOUT` et le nombre de sondes keepalive.
 socket2 = { version = "0.6", features = ["all"] }
+spidev = { version = "0.7", optional = true }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tokio-util = "0.7"

@@ -1,6 +1,6 @@
 # Éclairage par ruban de LED — fiche de conception
 
-- Statut : à valider
+- Statut : validée le 2026-12-28
 - Date : 2026-12-28
 
 ## Intention

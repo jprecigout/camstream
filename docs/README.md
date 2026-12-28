@@ -26,6 +26,7 @@ les écarts avec la conception initiale sont listés dans
 | [0006](adr/0006-capture-a-la-demande.md) | Capture à la demande | Proposé |
 | [0007](adr/0007-securite-reseau-local-v1.md) | Sécurité de la v1 : réseau local, sans authentification ni TLS | Proposé |
 | [0008](adr/0008-formats-bruts-et-conversion-jpeg.md) | Formats bruts (Bayer, YUYV), négociation automatique et conversion JPEG sur le Pi | Proposé |
+| [0009](adr/0009-eclairage-led-par-spi.md) | Éclairage par LED WS2812B sur le port SPI | Proposé |
 
 ## Spikes
 
