@@ -44,7 +44,7 @@ impl GrayWorld {
     /// noir conserve les gains précédents.
     pub(crate) fn apply(&mut self, rgb: &mut [u8]) {
         let (mut red, mut green, mut blue) = (0_u64, 0_u64, 0_u64);
-        for pixel in rgb.chunks_exact(3).step_by(SAMPLE_STEP) {
+        for pixel in rgb.as_chunks::<3>().0.iter().step_by(SAMPLE_STEP) {
             red += u64::from(pixel[0]);
             green += u64::from(pixel[1]);
             blue += u64::from(pixel[2]);
@@ -67,7 +67,7 @@ impl GrayWorld {
             fill_lut(&mut self.red_lut, gains.0);
             fill_lut(&mut self.blue_lut, gains.1);
         }
-        for pixel in rgb.chunks_exact_mut(3) {
+        for pixel in rgb.as_chunks_mut::<3>().0.iter_mut() {
             pixel[0] = self.red_lut[usize::from(pixel[0])];
             pixel[2] = self.blue_lut[usize::from(pixel[2])];
         }
@@ -98,7 +98,7 @@ mod tests {
         let mut rgb = [100_u8, 50, 200].repeat(64);
         balance.apply(&mut rgb);
         assert!(
-            rgb.chunks_exact(3).all(|px| px == [50, 50, 50]),
+            rgb.as_chunks::<3>().0.iter().all(|px| *px == [50, 50, 50]),
             "{:?}",
             &rgb[..3]
         );

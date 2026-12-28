@@ -97,7 +97,7 @@ pub(crate) fn demosaic_bilinear(
         // Sur une ligne qui contient du rouge, les voisins horizontaux d'un vert sont
         // rouges et ses voisins verticaux bleus ; l'inverse sur une ligne bleue.
         let red_row = colors.contains(&BayerColor::Red);
-        for (x, pixel) in out.chunks_exact_mut(3).enumerate() {
+        for (x, pixel) in out.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let (left, right) = (before(x), after(x, width));
             let value = mid[x];
             let rgb_value = match colors[x & 1] {
@@ -121,7 +121,7 @@ pub(crate) fn demosaic_bilinear(
                     }
                 }
             };
-            pixel.copy_from_slice(&rgb_value);
+            *pixel = rgb_value;
         }
     }
 }
@@ -132,7 +132,13 @@ pub(crate) fn demosaic_bilinear(
 /// Utilisée par la source synthétique Bayer et par les tests. `raw` reçoit
 /// `width * height` octets (lignes sans bourrage).
 pub(crate) fn mosaic(rgb: &[u8], width: usize, pattern: BayerPattern, raw: &mut [u8]) {
-    for (index, (pixel, sample)) in rgb.chunks_exact(3).zip(raw.iter_mut()).enumerate() {
+    for (index, (pixel, sample)) in rgb
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(raw.iter_mut())
+        .enumerate()
+    {
         let (x, y) = (index % width, index / width);
         *sample = match color_at(pattern, x, y) {
             BayerColor::Red => pixel[0],
@@ -219,7 +225,10 @@ mod tests {
         let rgb = demosaic(&raw, 4, 4, 4, BayerPattern::Grbg);
         // Chaque pixel retrouve exactement les trois niveaux (image sans contours).
         assert!(
-            rgb.chunks_exact(3).all(|px| px == [200, 100, 40]),
+            rgb.as_chunks::<3>()
+                .0
+                .iter()
+                .all(|px| *px == [200, 100, 40]),
             "{rgb:?}"
         );
     }
